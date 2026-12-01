@@ -1,22 +1,22 @@
 ---
 name: advisors
-description: Work with frontier agents from OpenAI Codex CLI (gpt-6.2-sol, gpt-6.2-astra) and Google Antigravity CLI (agy: Gemini 4 Hydrogen, Gemini 4 Neon and Gemini 4 Argon) as independent collaborators that read and search the whole repo, run code, use the web and give their own analysis, so you and the user do not get stuck in a local optimum. Use at the start of significant tasks (independent approaches before you commit), to delegate investigations or experiments, to red-team a plan or result, when results surprise you, when stuck, before declaring a non-trivial result correct, or when the user says "ask codex", "ask agy/gemini/hydrogen/argon", "second opinion". Keeps one persistent conversation per agent per project.
+description: Work with frontier agents from OpenAI Codex CLI (gpt-6.2-sol, gpt-6.2-astra) and Google Antigravity CLI (agy: Gemini 4 Hydrogen, Gemini 4 Neon and, only on request, Gemini 4 Carbon) as independent collaborators that read and search the whole repo, run code, use the web and give their own analysis, so you and the user do not get stuck in a local optimum. Use at the start of significant tasks (independent approaches before you commit), to delegate investigations or experiments, to red-team a plan or result, when results surprise you, when stuck, before declaring a non-trivial result correct, or when the user says "ask codex", "ask agy/gemini/hydrogen/neon/carbon", "second opinion". Keeps one persistent conversation per agent per project.
 ---
 
 # Frontier collaborators: Codex and agy
 
 You are the main agent. You own the code, decide, and integrate. The advisors are frontier models with their own agent loops: they read and search the repository, run code and use the web themselves, so you do not have to relay context, and the user does not have to be the messenger. Their value is **independent perspective**: they catch what you and the user both missed and break you out of local optima. Use them as strong colleagues, not as a chat box.
 
-| | `codex-run` (`gpt-6.2-sol`, high) | `hydrogen` (`gemini-4-hydrogen`, xhigh) | `codex` (`gpt-6.2-astra`, high) | `neon` (`gemini-4-neon`, medium) | `argon` (`gemini-4-argon`, high) |
+| | `codex-run` (`gpt-6.2-sol`, high) | `hydrogen` (`gemini-4-hydrogen`, xhigh) | `codex` (`gpt-6.2-astra`, high) | `neon` (`gemini-4-neon`, medium) | `carbon` (`gemini-4-carbon`, high) |
 |---|---|---|---|---|---|
-| Tier | **Everyday** | **Everyday** | **Frontier** | **Frontier** | **Frontier, most capable** |
-| Role | Research engineer: carries out tasks end to end and gives analysis | Research scientist and engineer: opinions, checks | Senior engineer and reviewer: opinions | Senior research scientist: opinions | Senior research scientist: opinions on the hardest questions |
+| Tier | **Everyday** | **Everyday** | **Frontier** | **Frontier** | **Most capable; only on the user's request** |
+| Role | Research engineer: carries out tasks end to end and gives analysis | Research scientist and engineer: opinions, checks | Senior engineer and reviewer: opinions | Senior research scientist: opinions | Senior research scientist: opinions |
 | Can | Read and search the repo, run commands (python, tests), network, web search | Read and search the repo, run Python and commands, web search, fetch pages, subagents | Same as `codex-run` | Same as `hydrogen` | Same as `hydrogen` |
 | Writes | Only `<root>/.claude/collab/work/` (sandbox); patches to `work/patches/*.patch` | Only `work/` (by instruction, with guards and a git check as backstop) | Same as `codex-run` | Same as `hydrogen` | Same as `hydrogen` |
-| Best for | Experiments, reproductions, checks and sweeps, data analysis, code review, drafting patches | Method critique, theory, experiment design, hidden assumptions, reviews of plans and documents, literature | Hard reviews, design alternatives, red-teaming, judging results | The newer, cheaper frontier-class Google model: deep theory, red-team of a plan or result. Default effort is medium (raise it for harder questions); it draws on the shared pool with `hydrogen`, so it is the Google frontier option to reach for first | The hardest, most consequential questions: older than Neon but larger, and the most frontier Google model available to us. For deep theory and a final red-team before committing. Use sparingly: its quota is small |
-| Quota | Codex pool, much cheaper | **Shared Gemini pool: large** | Codex pool (shared with codex-run) | **Shared Gemini pool** (same as `hydrogen`) | **Argon weekly: small, separate** |
+| Best for | Experiments, reproductions, checks and sweeps, data analysis, code review, drafting patches | Method critique, theory, experiment design, hidden assumptions, reviews of plans and documents, literature | Hard reviews, design alternatives, red-teaming, judging results | The Google frontier model you use by default: deep theory, red-team of a plan or result. Default effort is medium (the script lowers a higher request to the model's limit); it draws on the shared pool with `hydrogen` | The most capable Google model (effort up to high). **Never choose it yourself**: call it only when the user asked for carbon by name, and then pass `-AsRequested` |
+| Quota | Codex pool, much cheaper | **Shared Gemini pool: large** | Codex pool (shared with codex-run) | **Shared Gemini pool** (same as `hydrogen`) | **Shared Gemini pool** (same as `hydrogen`) |
 
-The tiers mirror your own models: the everyday pair (Sol, Hydrogen) is like Opus/Sonnet, the frontier tier (Astra, Neon, Argon) like Fable. **You choose which advisors to call:** default to the everyday pair, spend the frontier tier where the extra depth matters, and for a complex or consequential question run several at once. **If the user names an advisor, call exactly that one** (`-Agent agy` is the old name of `argon`).
+The tiers mirror your own models: the everyday pair (Sol, Hydrogen) is like Opus/Sonnet, the frontier tier (Astra, Neon) like Fable. **You choose which advisors to call, except carbon:** default to the everyday pair, spend the frontier tier where the extra depth matters, and for a complex or consequential question run several at once. **If the user names an advisor, call exactly that one.** **Carbon is the exception to your own judgment: use it only when the user explicitly asks for it** ("ask carbon"); do not add it to a parallel round, a major review or a `/loop` on your own, and do not substitute it for neon. The script refuses it (exit 4) without `-AsRequested`. Gemini 4 Argon no longer exists in agy; `-Agent argon` and `-Agent agy` now only print a message pointing to `neon`.
 
 Each agent name is a **separate conversation** with a fixed model and effort: a conversation never switches model or effort. So each CLI has two conversations per project, one per model. None of them writes code well enough to replace you: review their patches.
 
@@ -33,7 +33,7 @@ None of them edits the main code. That is your domain, so there are no concurren
 
 Skip for routine edits and lookups you can verify yourself in a minute. **Batch**: collect small doubts and ask them in the next substantial call. A useful rhythm is one round per milestone (review the plan before a run, interpret the result after it), plus a call for a real surprise. Dozens of calls a day is too many.
 
-**Major decisions and reviews** (a revision plan, a protocol, a paper's core method): run all four **in parallel and independently**. Then show each the others' conclusions for critique, and decide yourself.
+**Major decisions and reviews** (a revision plan, a protocol, a paper's core method): run `codex`, `neon` and `hydrogen` (plus `codex-run` if something needs running) **in parallel and independently**; add `carbon` only if the user asked for it. Then show each the others' conclusions for critique, and decide yourself.
 
 ## How to call
 
@@ -44,16 +44,16 @@ pwsh -NoProfile -File "$HOME/.claude/skills/advisors/scripts/advise.ps1" -Agent 
 pwsh -NoProfile -File "$HOME/.claude/skills/advisors/scripts/advise.ps1" -Agent hydrogen  -PromptFile <file>   # everyday: opinion, check
 pwsh -NoProfile -File "$HOME/.claude/skills/advisors/scripts/advise.ps1" -Agent codex     -PromptFile <file>   # frontier opinion / review
 pwsh -NoProfile -File "$HOME/.claude/skills/advisors/scripts/advise.ps1" -Agent neon      -PromptFile <file>   # frontier opinion (shared Gemini pool); -Major only for a major decision
-pwsh -NoProfile -File "$HOME/.claude/skills/advisors/scripts/advise.ps1" -Agent argon     -PromptFile <file>   # the hardest questions; small separate quota
+pwsh -NoProfile -File "$HOME/.claude/skills/advisors/scripts/advise.ps1" -Agent carbon -AsRequested -PromptFile <file>   # ONLY when the user asked for carbon by name
 pwsh -NoProfile -File "$HOME/.claude/skills/advisors/scripts/advise.ps1" -Agent hydrogen -Thread <name> -PromptFile <file>   # separate conversation, see below
 pwsh -NoProfile -File "$HOME/.claude/skills/advisors/scripts/advise.ps1" -Status    # sessions, threads, BUSY, last ask, quotas
 ```
 
-- **Run calls in the background** (`run_in_background: true`); a call takes minutes and sometimes much longer (Astra and Neon at high: often 10 to 30+ min). Keep working; you will be notified. All four agents can run in parallel: each has its own conversation and lock.
+- **Run calls in the background** (`run_in_background: true`); a call takes minutes and sometimes much longer (Astra and Neon at high: often 10 to 30+ min; even a trivial question took 2 to 4 min on neon and carbon in the 1.5.21 smoke test). Keep working; you will be notified. All agents can run in parallel: each has its own conversation and lock.
 - The hard timeout is 45 min by default (`-TimeoutMinutes`); the whole process tree is killed when it is reached.
 - **Do not pass `-Model` or change effort.** Each conversation has a fixed model and effort, because switching invalidates the provider's conversation cache. To get a different model, use another agent name.
 - The first line is a header: agent, model, NEW/resumed, duration, session, quota and context use. Then the backstop lines (see Rules): `repo check: ...` and, for agy, `guard blocked ...`. Every answer is also saved to `<root>/.claude/collab/reports/<time>-<agent>.md` (the path is printed), so results survive your own context compaction.
-- Exit codes: 0 ok · 1 failed · 2 that agent is busy in this project · 3 quota reserved or exhausted (see below) · 124 timeout. **On any failure, say so in one line and continue on your own.** Never block on them.
+- Exit codes: 0 ok · 1 failed · 2 that agent is busy in this project · 3 quota reserved (see below) · 4 `carbon` without `-AsRequested` · 124 timeout. **On any failure, say so in one line and continue on your own.** Never block on them.
 
 ## Conversations and threads
 
@@ -102,13 +102,9 @@ The script injects a top-level preamble into every call: their role, what they c
 
 ## Quotas (account-wide: shared by every project and agent)
 
-The script reads agy quota before each `hydrogen`/`neon`/`argon` call (`agy -p /usage`, free).
+The script reads agy quota before each `hydrogen`/`neon`/`carbon` call (`agy -p /usage`, free).
 
-- **Shared Gemini pool** (`neon`, `hydrogen`, Flash): weekly plus 5-hour windows, shown in the header. At **10% or less weekly left**, both are reserved for major decisions: the script exits 3 unless you pass `-Major`. Use codex instead.
-- **Argon** has its own small weekly quota:
-  - above 15% left: normal use for the hardest questions; frontier or everyday opinions that do not need it go to `neon`, `hydrogen` or `codex`.
-  - **15% or less: major decisions only.** The script exits 3 unless you pass `-Major`.
-  - **5% or less: Argon is off until its reset.** The script exits 3 even with `-Major`. Use `neon` (not a silent stand-in: it has its own conversation, so brief it properly).
+- **Shared Gemini pool** (`neon`, `hydrogen`, `carbon`): weekly plus 5-hour windows, shown in the header. At **10% or less weekly left**, all three are reserved for major decisions: the script exits 3 unless you pass `-Major`. Use codex instead.
 - `-Major` means a genuinely major decision (a protocol, a paper's core method, a change of direction). Do not pass it routinely: it bypasses the reserve that keeps the quotas available when it matters.
 - **Codex** (`codex` and `codex-run` share one quota): the header shows 5-hour and weekly usage. `codex-run` costs far less. At 90% or more of either window, delegate only what matters.
 - Quota errors are not retried. Capacity and overload errors are retried twice, 30 s apart.
@@ -116,7 +112,7 @@ The script reads agy quota before each `hydrogen`/`neon`/`argon` call (`agy -p /
 ## Context
 
 - Codex compacts its own context automatically. The header shows context use.
-- `hydrogen` / `neon` / `argon`: at a task boundary, after many turns or when answers degrade, run `-Agent hydrogen -Compact` (or `-Agent neon -Compact`). The user can also run `/compact` interactively with `agy --conversation <id>`.
+- `hydrogen` / `neon` / `carbon`: at a task boundary, after many turns or when answers degrade, run `-Agent hydrogen -Compact` (or `-Agent neon -Compact`). The user can also run `/compact` interactively with `agy --conversation <id>`.
 - When the topic changes completely, `-Reset` and start fresh from the briefing.
 
 ## Rules
@@ -132,14 +128,16 @@ The script reads agy quota before each `hydrogen`/`neon`/`argon` call (`agy -p /
 - `.claude/collab/` is git-ignored (via its own `.gitignore`).
 - Concurrent calls: one call per conversation at a time (lock per agent, per thread, per project). Different agents, threads or projects run in parallel.
 
-## Verified behaviour (codex-cli 0.167.2, agy 1.5.9, Windows 11 24H2, 2026-11-15)
+## Verified behaviour (codex-cli 0.169.1, agy 1.5.21, Windows 11 24H2; the agy plan-mode and Auto-mode findings are from 1.5.9)
 
 - codex `exec resume` has no `--sandbox` or `-C`: the sandbox is set with `-c sandbox_mode=...` and the workspace is the process working directory (`work/`). The script passes `-c web_search="live"` (with network on), so web search does not depend on the user's `config.toml`.
 - The codex Windows sandbox (`elevated`) runs as `CodexSandboxUsers`. It reads the repo but not `%LOCALAPPDATA%` by default, so anaconda needs a read grant: `icacls <anaconda> /grant "CodexSandboxUsers:(OI)(CI)RX" /T`. `unelevated` mode failed to start processes in testing.
 - The sandbox blocked writes, deletes and `git commit` outside `work/` for a repository in the user profile. It did **not** block them for a repository under `%TEMP%`, because the temp directory is writable in `workspace-write`: do not test the boundary there.
 - Inside the sandbox, HTTPS downloads from the shell (curl, `Invoke-WebRequest`) failed with Schannel errors; the built-in web search worked.
 - A user hook that rewrites commands (rtk's `PreToolUse` hook) broke every rewritten command in the sandbox (`rtk: Cannot determine Claude config directory`); setting `HOME` did not help. The script passes `--disable hooks` unless `codexHooks` is true; with it, git and `rg` work and `git commit` is still refused by the sandbox.
-- agy models (1.5.11): `gemini-4-neon-{low,medium,high,xhigh}`, `gemini-4-hydrogen-{low,medium,high,xhigh}`, `gemini-4-argon-{low,medium,high}` (`agy models`). Neon is in the shared pool: in a smoke test through the script it answered and used the file tools normally. Effort is the model-name suffix. `/usage` groups: `gemini-weekly`/`gemini-5h` (shared pool) and `gemini-argon-wtu-weekly` (Argon only). Hydrogen and Neon calls move only the shared pool; Argon calls move only the Argon quota.
+- agy models (1.5.21): `gemini-4-neon-{low,medium,high,xhigh}`, `gemini-4-hydrogen-{low,medium,high,xhigh}`, `gemini-4-carbon-{low,medium,high}` (`agy models`). Effort is the model-name suffix. **Gemini 4 Argon and Flash are no longer listed**: `--model gemini-4-argon-high` fails at once with "not recognized as a known model" (the agy changelog does not mention it). Only the `Orchestrator (Argon)` row of `/model` remains. `/usage` now has two groups, Gemini (`gemini-weekly`, `gemini-5h`: Neon, Carbon, Hydrogen) and Claude and GPT (`3p-*`); the separate Argon bucket is gone.
+- Smoke test through the script (agy 1.5.21, a one-file git-free project): neon medium and carbon high both answered correctly and named themselves, in about 2.5 and 4.5 minutes for a trivial question.
+- agy 1.5.20+ exits with a `conversation "<id>" not found` error for an unknown `--conversation` id (older versions silently started a new conversation and exited 0). The script turns this into a hint to `-Reset` the conversation.
 - agy headless runs start in the saved agent mode (Auto by default). `--mode auto` on the command line is refused in print mode ("rollout flag off") although the session itself runs in Auto. The script passes `agentMode: ""` (default mode) in `--settings`.
 - Auto mode runs commands in the Windows terminal sandbox. In testing that sandbox could not read files under the user profile, write its own workspace, start Python from `%LOCALAPPDATA%`, or pass TLS through its proxy; its reviewer also approved commands leaving the sandbox. It is not usable as a boundary here.
 - Plan mode (`--mode plan`) did **not** block `write_file` in agy 1.5.9 (a probe file was created).

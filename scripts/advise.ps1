@@ -8,10 +8,11 @@
               writes ONLY under <root>/.claude/collab/work (enforced by the workspace-write sandbox).
   codex-run : same sandbox, gpt-6.2-sol (high), everyday: executes tasks and gives analysis.
   hydrogen  : agy CLI, Gemini 4 Hydrogen (xhigh), everyday. Shared Gemini quota pool.
-  neon      : agy CLI, Gemini 4 Neon (medium), frontier. Shared Gemini quota pool.
-  argon     : agy CLI, Gemini 4 Argon (high), the largest Google model. Separate, small Argon quota. Alias: agy.
+  neon      : agy CLI, Gemini 4 Neon (medium), frontier. Shared Gemini quota pool. The default Google frontier agent.
+  carbon    : agy CLI, Gemini 4 Carbon (high), the most capable Google model. Shared Gemini quota pool.
+              Runs only when the user asked for it by name (-AsRequested); never chosen automatically.
 
-  Both agy agents work as full agents: they read and search the repo, run Python and commands, search the
+  The agy agents work as full agents: they read and search the repo, run Python and commands, search the
   web and fetch pages. The top-level preamble injected into every call sets their limits (write only in
   the workspace, never delete, no state-changing git, no installs). Backstops: PreToolUse hooks that block
   writes outside the workspace, deletes, state-changing git and installs; and a git snapshot of the
@@ -22,7 +23,8 @@
 .EXAMPLE
   advise.ps1 -Agent codex    -PromptFile task.md
   advise.ps1 -Agent hydrogen -PromptFile question.md
-  advise.ps1 -Agent agy      -PromptFile question.md -Major
+  advise.ps1 -Agent neon     -PromptFile question.md -Major
+  advise.ps1 -Agent carbon   -PromptFile question.md -AsRequested   # only when the user asked for carbon
   advise.ps1 -Status
   advise.ps1 -Agent hydrogen -Compact
   advise.ps1 -Agent codex -Reset
@@ -31,7 +33,8 @@ param(
     [string]$Agent,
     [string]$PromptFile,
     [string]$Prompt,
-    [switch]$Major,          # neon/hydrogen: allowed to spend the quota reserve (major decision)
+    [switch]$Major,          # agy agents: allowed to spend the quota reserve (major decision)
+    [switch]$AsRequested,    # the user asked for this agent by name; required by agents marked Explicit (carbon)
     [switch]$Yolo,           # codex-run only: no sandbox, for checks the sandbox blocks (GPU, data outside the repo)
     [switch]$Status,
     [switch]$Reset,
@@ -68,20 +71,22 @@ $CodexRunEffort = Get-Setting 'COLLAB_CODEX_RUN_EFFORT' 'codexRunEffort' 'high'
 # --- Google (agy) agents: ONE ROW PER AGENT. Google models change fast; to add or swap one, edit this table. ---
 #   Model  : agy model id without the effort suffix (`agy models` lists <Model>-<effort>)
 #   Effort : default effort; Max: highest effort that model offers (a larger request is lowered to it)
-#   Pool   : which quota it draws on: 'gemini' (shared pool, weekly) or 'argon' (its own small weekly quota)
-#   Reserve: below this fraction left the agent needs -Major;  Stop: at or below it the agent is off until reset (0 = never)
-#   Each agent is its own persistent conversation (session key = agent name).
-#   Every row can be overridden with COLLAB_<NAME>_MODEL / COLLAB_<NAME>_EFFORT or <name>Model / <name>Effort in config.json.
-function New-GeminiAgent($name, $model, $effort, $max, $pool, $reserve, $stop) {
+#   Reserve : below this fraction of the shared Gemini weekly quota left, the agent needs -Major
+#   Explicit: the agent runs only with -AsRequested, i.e. when the user asked for it by name (never chosen automatically)
+#   Each agent is its own persistent conversation (session key = agent name); all draw on the shared Gemini quota pool.
+#   Every row can be overridden with COLLAB_<NAME>_MODEL / _EFFORT / _RESERVE or <name>Model / <name>Effort / <name>Reserve in config.json.
+function New-GeminiAgent($name, $model, $effort, $max, $reserve, $explicit) {
     $U = $name.ToUpper()
     @{ Model = Get-Setting "COLLAB_${U}_MODEL" "${name}Model" $model; Effort = Get-Setting "COLLAB_${U}_EFFORT" "${name}Effort" $effort; Max = $max
-       Pool = $pool; Reserve = [double](Get-Setting "COLLAB_${U}_RESERVE" "${name}Reserve" $reserve); Stop = [double](Get-Setting "COLLAB_${U}_STOP" "${name}Stop" $stop) }
+       Reserve = [double](Get-Setting "COLLAB_${U}_RESERVE" "${name}Reserve" $reserve); Explicit = $explicit }
 }
 $GeminiAgents = [ordered]@{
-    neon     = New-GeminiAgent 'neon'     'gemini-4-neon'     'medium' 'xhigh' 'gemini' 0.10 0
-    hydrogen = New-GeminiAgent 'hydrogen' 'gemini-4-hydrogen' 'xhigh'  'xhigh' 'gemini' 0.10 0
-    argon    = New-GeminiAgent 'argon'    'gemini-4-argon'    'high'   'high'  'argon'  0.15 0.05
+    neon     = New-GeminiAgent 'neon'     'gemini-4-neon'     'medium' 'xhigh' 0.10 $false   # default Google frontier
+    hydrogen = New-GeminiAgent 'hydrogen' 'gemini-4-hydrogen' 'xhigh'  'xhigh' 0.10 $false   # everyday
+    carbon   = New-GeminiAgent 'carbon'   'gemini-4-carbon'   'high'   'high'  0.10 $true    # most capable; only on the user's explicit request
 }
+# models agy removed: a clear message instead of a raw "invalid model" error
+$RetiredAgents = @{ argon = 'Gemini 4 Argon is no longer in agy (1.5.21)'; agy = 'the old name of the Argon agent, which is gone' }
 $Effort       = Get-Setting 'COLLAB_EFFORT' 'effort' 'high'
 function Limit-Effort($e, $max) { $order = 'low', 'medium', 'high', 'xhigh'; $i = [array]::IndexOf($order, ($e -replace 'max', 'xhigh')); if ($i -lt 0) { $i = 2 }; $order[[math]::Min($i, [array]::IndexOf($order, $max))] }
 $CodexNetwork = "$(Get-Setting 'COLLAB_CODEX_NETWORK' 'codexNetwork' 'true')" -eq 'true'
@@ -149,8 +154,6 @@ function Compare-Snapshot($a, $b) {
 function Read-Registry {
     $reg = @{}
     if (Test-Path $regPath) { try { $reg = Get-Content $regPath -Raw | ConvertFrom-Json -AsHashtable } catch {} }
-    # sessions of the Argon agent were stored as 'agy' before Neon existed: same model, so keep them under the new name
-    foreach ($k in @($reg.Keys | Where-Object { $_ -eq 'agy' -or $_ -like 'agy@*' })) { $nk = $k -replace '^agy', 'argon'; if (-not $reg.ContainsKey($nk)) { $reg[$nk] = $reg[$k] }; $reg.Remove($k) }
     return $reg
 }
 function Save-Registry($reg) { $reg | ConvertTo-Json -Depth 5 | Set-Content -Path $regPath -Encoding utf8 }
@@ -179,8 +182,7 @@ function Get-AgyQuota {
         $j = $r.Out | ConvertFrom-Json
         $q = @{}
         foreach ($g in $j.command.data.groups) { foreach ($b in $g.buckets) { $q[$b.id] = @{ left = [double]$b.remaining_fraction; reset = $b.reset_time } } }
-        $argon = $q.Keys | Where-Object { $_ -match 'argon' } | Select-Object -First 1
-        return @{ argon = $(if ($argon) { $q[$argon] } else { $null }); gemini = $q['gemini-weekly']; gemini5h = $q['gemini-5h'] }
+        return @{ gemini = $q['gemini-weekly']; gemini5h = $q['gemini-5h'] }
     } catch { return $null }
 }
 function Get-CodexRollout($threadId) {
@@ -214,15 +216,15 @@ if ($Status) {
         if ($e) { "  $k$busy  session $($e.id)  model=$($e.model)  turns=$($e.turns)  last=$($e.last)$(if ($e.lastAsk) { "`n      last ask: $($e.lastAsk)" })" } else { "  ${k}: no session$busy" }
     }
     $aq = Get-AgyQuota
-    if ($aq) { "agy quota: shared Gemini pool (Neon, Hydrogen, Flash) weekly left $(Format-Pct $aq.gemini.left), 5h left $(Format-Pct $aq.gemini5h.left) (reset $($aq.gemini5h.reset)); Argon weekly left $(Format-Pct $aq.argon.left) (reset $($aq.argon.reset))" } else { 'agy quota: unavailable' }
+    if ($aq) { "agy quota: shared Gemini pool (Neon, Carbon, Hydrogen) weekly left $(Format-Pct $aq.gemini.left) (reset $($aq.gemini.reset)), 5h left $(Format-Pct $aq.gemini5h.left) (reset $($aq.gemini5h.reset))" } else { 'agy quota: unavailable' }
     $cq = Get-CodexRollout $reg['codex'].id
     if ($cq) { "codex quota: 5h used $($cq.h5)%, weekly used $($cq.week)% (reset $($cq.weekReset)); context used $($cq.ctx)%  [as of the last codex call]" } else { 'codex quota: unknown (no recent session)' }
     return
 }
 if (-not $Agent) { throw "Specify -Agent codex|codex-run|$($GeminiAgents.Keys -join '|') (or -Status)" }
-if ($Agent -eq 'agy') { $Agent = 'argon' }   # old name of the Argon agent
 $isGemini = $GeminiAgents.Contains($Agent)
-if ($Agent -notin 'codex', 'codex-run' -and -not $isGemini) { throw "Unknown agent '$Agent'. Valid: codex, codex-run, $($GeminiAgents.Keys -join ', '), agy (= argon)" }
+if ($RetiredAgents.ContainsKey($Agent)) { Write-Host "[collab] '$Agent' is gone: $($RetiredAgents[$Agent]). Use -Agent neon (default Google frontier) or hydrogen; carbon only when the user asks for it."; exit 1 }
+if ($Agent -notin 'codex', 'codex-run' -and -not $isGemini) { throw "Unknown agent '$Agent'. Valid: codex, codex-run, $($GeminiAgents.Keys -join ', ')" }
 
 # --- choose model / session key ------------------------------------------------
 $key = if ($Thread) { "$Agent@$Thread" } else { $Agent }   # one conversation (and lock) per key
@@ -232,18 +234,13 @@ $admin = $Reset -or $Compact   # bookkeeping calls are never blocked by quota
 if ($isGemini) {
     $aq = Get-AgyQuota
     $ga = $GeminiAgents[$Agent]
-    $pq = if ($ga.Pool -eq 'argon') { $aq.argon } else { $aq.gemini }
-    $pn = if ($ga.Pool -eq 'argon') { 'Argon weekly quota' } else { 'shared Gemini weekly quota' }
-    $alt = if ($Agent -eq 'argon') { 'neon or hydrogen' } elseif ($Agent -eq 'neon') { 'hydrogen or codex' } else { 'codex' }
-    if ($aq -and $pq -and -not $admin) {
-        if ($ga.Stop -gt 0 -and $pq.left -le $ga.Stop) {
-            Write-Host "[collab] $Agent | $pn exhausted ($(Format-Pct $pq.left) left, resets $($pq.reset)). $Agent is off until then: use $alt."
-            exit 3
-        }
-        if ($pq.left -le $ga.Reserve -and -not $Major) {
-            Write-Host "[collab] $Agent | $pn low ($(Format-Pct $pq.left) left, resets $($pq.reset)). Reserved for major decisions: re-run with -Major, or use $alt."
-            exit 3
-        }
+    if ($ga.Explicit -and -not $AsRequested -and -not $admin) {
+        Write-Host "[collab] $Agent runs only when the user asked for it by name. If they did, re-run with -AsRequested; otherwise use neon (default Google frontier) or hydrogen."
+        exit 4
+    }
+    if ($aq -and $aq.gemini -and -not $admin -and $aq.gemini.left -le $ga.Reserve -and -not $Major) {
+        Write-Host "[collab] $Agent | shared Gemini weekly quota low ($(Format-Pct $aq.gemini.left) left, resets $($aq.gemini.reset)). Reserved for major decisions: re-run with -Major, or use codex."
+        exit 3
     }
     if (-not $Model) { $Model = "$($ga.Model)-$(Limit-Effort $ga.Effort $ga.Max)" }
     $Effort = $Model -replace '^.*-', ''
@@ -374,7 +371,11 @@ function Invoke-Agy {
     try { $j = $r.Out | ConvertFrom-Json } catch { return [pscustomobject]@{ Id = $entry.id; Text = $null; Error = "unparseable agy output: $($r.Out) $($r.Err)".Trim(); Denied = @() } }
     $denied = @($j.denied_actions | Where-Object { $_ } | ForEach-Object { $_.action })
     $e = $null
-    if ($j.status -ne 'SUCCESS') { $e = "status=$($j.status) $($r.Err)".Trim() }
+    if ($j.status -ne 'SUCCESS') {
+        $e = "status=$($j.status) $($j.error) $($r.Err)".Trim()
+        # agy 1.5.20+ exits with an error for an unknown --conversation id (older versions silently started a new one)
+        if ($j.error -match 'conversation .* not found') { $e += " -> the saved session is gone (cleaned or from another machine): run -Agent $Agent -Reset$(if ($Thread) { " -Thread $Thread" }) and ask again as a NEW conversation with a project briefing" }
+    }
     elseif (-not $j.response) { $e = $(if ($denied) { "turn aborted: it attempted an action that needed approval ($($denied -join ', '))" } else { "empty response $($r.Err)".Trim() }) }
     [pscustomobject]@{ Id = $j.conversation_id; Text = $j.response; Error = $e; Denied = $denied }
 }
@@ -410,7 +411,6 @@ if ($res.Id) {
 $secs = [int]$sw.Elapsed.TotalSeconds
 $quota = ''
 if ($Agent -like 'codex*') { $cq = Get-CodexRollout $res.Id; if ($cq) { $quota = "codex 5h used $($cq.h5)%, week used $($cq.week)% | context $($cq.ctx)%" } }
-elseif ($Agent -eq 'argon' -and $aq -and $aq.argon) { $quota = "Argon week left $(Format-Pct $aq.argon.left) (before this call)" }
 elseif ($aq -and $aq.gemini) { $quota = "Gemini pool week left $(Format-Pct $aq.gemini.left), 5h left $(Format-Pct $aq.gemini5h.left) (before this call)" }
 $state = if ($isNew) { 'NEW conversation (include a project briefing)' } else { "resumed, turn $($reg[$key].turns)" }
 $header = "[collab] $key | model=$Model ($Effort) | $state | ${secs}s | session=$($res.Id) | $quota"

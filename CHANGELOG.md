@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-01: Gemini 4 Carbon; Argon removed
+
+Tested with codex-cli 0.169.1 and agy 1.5.21.
+
+### Added
+- **`carbon` collaborator**: Gemini 4 Carbon, default effort `high` (its highest), shared Gemini pool. It is **explicit-only**: the script exits 4 unless the call carries `-AsRequested`, which Claude passes only when the user asked for carbon by name. Never chosen automatically, never added to parallel rounds on its own.
+- Table field `Explicit` (agents that need `-AsRequested`) and the switch `-AsRequested`.
+- A resume that agy rejects with `conversation "<id>" not found` (agy 1.5.20+ no longer silently starts a new conversation) now reports the agy error text and tells Claude to `-Reset` and start a new conversation. Previously the error text was dropped.
+
+### Removed
+- **`argon`**: agy 1.5.21 no longer lists `gemini-4-argon-*` (only the `Orchestrator (Argon)` row remains) and `/usage` has no separate Argon bucket. `-Agent argon` and the old name `agy` now print a message pointing to `neon` and exit 1. The Argon quota gates, the `agy` to `argon` session renaming and the `argon*` settings are gone.
+- Flash is no longer listed by agy either (it was already unused).
+
+### Changed
+- `neon` stays the default Google frontier agent. All Google agents share one quota rule: at 10% or less weekly left of the shared pool they need `-Major`.
+- Config: `carbonModel`, `carbonEffort`, `carbonReserve` added; `argonModel`, `argonEffort`, `argonReserve`, `argonStop` removed.
+
 ## 2026-11-18: Gemini 4 Neon, agy agents as a table
 
 Tested with codex-cli 0.169.1 and agy 1.5.11.
